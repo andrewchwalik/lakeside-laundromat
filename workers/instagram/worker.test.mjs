@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { eligible, refresh, media } from './worker.mjs';
 const task = 'task';
+test('allows both Wash Company domains while rejecting unrelated origins', async () => {
+  for (const origin of ['https://wash.ooo', 'https://www.wash.ooo']) {
+    const response = await worker.fetch(new Request('https://test/health', { headers: { Origin: origin } }), { CACHE: { get: async () => null } }, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
+  }
+  assert.equal((await worker.fetch(new Request('https://test/health', { headers: { Origin: 'https://unrelated.example' } }), {}, {})).status, 403);
+});
 function environment() {
   const map = new Map();
   return { APIFY_TOKEN: 'test-only', APIFY_TASK_ID: task, INSTAGRAM_HANDLE: 'thewashcomp', map,
