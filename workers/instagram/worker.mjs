@@ -1,5 +1,5 @@
 const API = 'https://api.apify.com/v2';
-const ORIGINS = new Set(['https://lakesidelaundromat.com', 'https://www.lakesidelaundromat.com', 'https://wash.ooo', 'https://www.wash.ooo', 'https://andrewchwalik.github.io', 'http://localhost:5500', 'http://127.0.0.1:5500', 'http://127.0.0.1:5573']);
+const ORIGINS = new Set(['https://lakesidelaundromat.com', 'https://www.lakesidelaundromat.com', 'https://wash.ooo', 'https://www.wash.ooo', 'http://wash.ooo', 'http://www.wash.ooo', 'https://andrewchwalik.github.io', 'http://localhost:5500', 'http://127.0.0.1:5500', 'http://127.0.0.1:5573']);
 export function eligible(posts, handle) {
   return posts.filter(p => /^[\w-]+$/.test(p.shortCode || '') && Number.isFinite(Date.parse(p.timestamp)) &&
     (p.ownerUsername === handle || p.coauthorProducers?.some(a => a.username === handle)))

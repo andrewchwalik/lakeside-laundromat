@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker, { eligible, refresh, media } from './worker.mjs';
 const task = 'task';
 test('allows both Wash Company domains while rejecting unrelated origins', async () => {
-  for (const origin of ['https://wash.ooo', 'https://www.wash.ooo']) {
+  for (const origin of ['https://wash.ooo', 'https://www.wash.ooo', 'http://wash.ooo', 'http://www.wash.ooo']) {
     const response = await worker.fetch(new Request('https://test/health', { headers: { Origin: origin } }), { CACHE: { get: async () => null } }, {});
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
