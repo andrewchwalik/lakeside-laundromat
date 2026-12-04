@@ -103,6 +103,7 @@ if (yearTarget) {
 }
 
 if (jobsForm && jobsFormStatus) {
+  let pendingApplication;
   jobsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
@@ -117,6 +118,11 @@ if (jobsForm && jobsFormStatus) {
 
     const formData = new FormData(jobsForm);
     const payload = Object.fromEntries(formData.entries());
+    const fingerprint = JSON.stringify(payload);
+    if (!pendingApplication || pendingApplication.fingerprint !== fingerprint) {
+      pendingApplication = { fingerprint, id: crypto.randomUUID() };
+    }
+    payload.submissionId = pendingApplication.id;
 
     submitButton?.setAttribute("disabled", "disabled");
     jobsFormStatus.textContent = "Sending application...";
@@ -131,16 +137,16 @@ if (jobsForm && jobsFormStatus) {
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) {
-        throw new Error("Request failed.");
-      }
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "There was a problem sending the form. Please try again.");
 
       jobsForm.reset();
+      pendingApplication = null;
       jobsFormStatus.textContent = "Application sent successfully.";
       jobsFormStatus.className = "jobs-form-status is-success";
     } catch (error) {
       jobsFormStatus.textContent =
-        "There was a problem sending the form. Please try again.";
+        error.message === "Failed to fetch" ? "There was a problem connecting. Please try again." : error.message;
       jobsFormStatus.className = "jobs-form-status is-error";
     } finally {
       submitButton?.removeAttribute("disabled");

@@ -754,6 +754,11 @@ main {
   gap: 0.85rem;
 }
 
+.jobs-privacy {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
 .jobs-submit {
   justify-self: start;
   border: 0;

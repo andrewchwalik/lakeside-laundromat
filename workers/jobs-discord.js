@@ -148,6 +148,25 @@ function normalizeField(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+export async function saveJobApplication(env, submissionId, application, action = "save") {
+  const endpoint = new URL(env.JOBS_APPS_SCRIPT_URL);
+  if (endpoint.protocol !== "https:" || endpoint.hostname !== "script.google.com" ||
+      !/^\/macros\/s\/[\w-]+\/exec$/.test(endpoint.pathname)) throw new Error("Invalid storage endpoint");
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ secret: env.JOBS_WRITER_SECRET, submissionId, application, action }),
+    signal: AbortSignal.timeout(25000),
+  });
+  if (!response.ok) throw new Error("Storage unavailable");
+  const result = await response.json();
+  if (!result.ok || typeof result.fileId !== "string" || !/^[\w-]+$/.test(result.fileId)) {
+    throw new Error("Storage rejected application");
+  }
+  return { fileId: result.fileId, notified: result.notified === true,
+    url: `https://drive.google.com/file/d/${result.fileId}/view` };
+}
+
 function getLocations(env) {
   try {
     const locations = JSON.parse(env.BIN_LOCATIONS_JSON || "[]");
@@ -522,7 +541,22 @@ export default {
 
     let payload;
     try {
-      payload = await request.json();
+      const reader = request.body?.getReader();
+      if (!reader) throw new Error("Missing body");
+      const chunks = [];
+      let bytes = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > 65536) {
+          await reader.cancel();
+          return jsonResponse({ error: "Application is too large." }, 413, origin);
+        }
+        chunks.push(value);
+      }
+      payload = JSON.parse(await new Blob(chunks).text());
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Invalid body");
     } catch {
       return jsonResponse({ error: "Invalid JSON body." }, 400, origin);
     }
@@ -547,8 +581,30 @@ export default {
       );
     }
 
+    const limits = { name: 120, email: 254, phone: 80, address: 500, experience: 10000 };
+    if (Object.entries(limits).some(([field, limit]) => submission[field].length > limit) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submission.email)) {
+      return jsonResponse({ error: "Please check the application details and field lengths." }, 400, origin);
+    }
+    const submissionId = payload.submissionId || crypto.randomUUID();
+    if (typeof submissionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) {
+      return jsonResponse({ error: "Invalid application ID." }, 400, origin);
+    }
+    if (!env.JOBS_APPS_SCRIPT_URL || !env.JOBS_WRITER_SECRET || !env.DISCORD_WEBHOOK_URL) {
+      return jsonResponse({ error: "Applications are temporarily unavailable. Please try again later." }, 503, origin);
+    }
+    let saved;
+    try {
+      saved = await saveJobApplication(env, submissionId, submission);
+    } catch (_) {
+      console.error("Job application Drive save failed.");
+      return jsonResponse({ error: "Your application could not be saved. Please try again." }, 502, origin);
+    }
+    if (saved.notified) return jsonResponse({ ok: true }, 200, origin);
+
     const discordPayload = {
       username: "Lakeside Jobs Form",
+      allowed_mentions: { parse: [] },
       embeds: [
         {
           title: "New Jobs Form Submission",
@@ -560,24 +616,38 @@ export default {
             { name: "Address", value: submission.address },
             {
               name: "Relevant Experience",
-              value: submission.experience,
+              value: submission.experience.length > 1024 ? submission.experience.slice(0, 970) + "\n\nFull experience is saved in Google Drive." : submission.experience,
             },
+            { name: "Saved Application", value: `[Open in Google Drive](${saved.url})` },
           ],
           timestamp: new Date().toISOString(),
         },
       ],
     };
 
-    const discordResponse = await fetch(env.DISCORD_WEBHOOK_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(discordPayload),
-    });
+    let discordResponse;
+    try {
+      discordResponse = await fetch(env.DISCORD_WEBHOOK_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(discordPayload),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (_) {
+      discordResponse = { ok: false };
+    }
 
     if (!discordResponse.ok) {
-      return jsonResponse({ error: "Failed to send to Discord." }, 502, origin);
+      console.error("Job application saved; Discord notification failed.");
+      return jsonResponse({ error: "Your application is saved, but our team notification was delayed. Please press Send Application again to finish; this will not create another file." }, 502, origin);
+    }
+
+    try {
+      await saveJobApplication(env, submissionId, submission, "notified");
+    } catch (_) {
+      console.error("Job notification sent; receipt update failed.");
     }
 
     return jsonResponse({ ok: true }, 200, origin);

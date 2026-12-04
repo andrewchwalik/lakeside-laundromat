@@ -421,17 +421,17 @@
                 >
                   <label class="jobs-field">
                     <span>Name</span>
-                    <input type="text" name="name" autocomplete="name" required />
+                    <input type="text" name="name" autocomplete="name" maxlength="120" required />
                   </label>
 
                   <label class="jobs-field">
                     <span>Email</span>
-                    <input type="email" name="email" autocomplete="email" required />
+                    <input type="email" name="email" autocomplete="email" maxlength="254" required />
                   </label>
 
                   <label class="jobs-field">
                     <span>Phone Number</span>
-                    <input type="tel" name="phone" autocomplete="tel" required />
+                    <input type="tel" name="phone" autocomplete="tel" maxlength="80" required />
                   </label>
 
                   <label class="jobs-field">
@@ -440,16 +440,18 @@
                       type="text"
                       name="address"
                       autocomplete="street-address"
+                      maxlength="500"
                       required
                     />
                   </label>
 
                   <label class="jobs-field jobs-field-full">
                     <span>Relevant Experience</span>
-                    <textarea name="experience" rows="5" required></textarea>
+                    <textarea name="experience" rows="5" maxlength="10000" required></textarea>
                   </label>
 
                   <div class="jobs-form-actions jobs-field-full">
+                    <p class="jobs-privacy">Your application is stored privately in our Google Drive and shared with our hiring team through Discord.</p>
                     <button class="jobs-submit" type="submit">Send Application</button>
                     <p class="jobs-form-status" id="jobs-form-status" aria-live="polite"></p>
                   </div>
@@ -591,6 +593,6 @@
       </div>
     </footer>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=drive-applications"></script>
   </body>
 </html>
