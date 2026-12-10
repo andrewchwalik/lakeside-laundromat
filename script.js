@@ -123,6 +123,7 @@ if (jobsForm && jobsFormStatus) {
           sitekey,
           action: "jobs-application",
           appearance: "interaction-only",
+          theme: "light",
           "response-field": false,
           callback: (token) => {
             verificationToken = token;
