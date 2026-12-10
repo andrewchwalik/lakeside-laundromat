@@ -7,6 +7,41 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const INSTAGRAM_FEED_URL = "https://rss.app/feeds/v1.1/MgEgN3USbt9ulJBb.json";
 const INSTAGRAM_IMAGE_HOST_PATTERN = /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i;
+const JOBS_TURNSTILE_ACTION = "jobs-application";
+
+async function verifyJobApplicant(token, request, env) {
+  const secret = env.JOBS_TURNSTILE_SECRET?.trim();
+  const hosts = new Set((env.JOBS_TURNSTILE_HOSTNAMES ?? "")
+    .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean));
+  if (!secret || hosts.size === 0) return "unavailable";
+  if (typeof token !== "string" || !token.trim() || token.length > 2048) return "invalid";
+
+  const body = new URLSearchParams({ secret, response: token });
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (ip) body.set("remoteip", ip);
+
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return "unavailable";
+    const result = await response.json();
+    const errors = result?.["error-codes"];
+    if (Array.isArray(errors) && errors.some((code) =>
+      ["internal-error", "missing-input-secret", "invalid-input-secret"].includes(code)
+    )) return "unavailable";
+    if (result?.success !== true || result.action !== JOBS_TURNSTILE_ACTION ||
+      typeof result.hostname !== "string" || !hosts.has(result.hostname.toLowerCase())) {
+      return "invalid";
+    }
+    return "valid";
+  } catch {
+    return "unavailable";
+  }
+}
+
 const BIN_ACTIONS = {
   ready: {
     label: "Dirty laundry is ready for pickup",
@@ -590,6 +625,13 @@ export default {
     if (typeof submissionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) {
       return jsonResponse({ error: "Invalid application ID." }, 400, origin);
     }
+    const verification = await verifyJobApplicant(payload.turnstileToken, request, env);
+    if (verification === "unavailable") {
+      return jsonResponse({ error: "Verification is temporarily unavailable. Your application has not been sent. Please try again." }, 503, origin);
+    }
+    if (verification !== "valid") {
+      return jsonResponse({ error: "The security check did not pass. Please try again." }, 403, origin);
+    }
     if (!env.JOBS_APPS_SCRIPT_URL || !env.JOBS_WRITER_SECRET || !env.DISCORD_WEBHOOK_URL) {
       return jsonResponse({ error: "Applications are temporarily unavailable. Please try again later." }, 503, origin);
     }
@@ -653,3 +695,4 @@ export default {
     return jsonResponse({ ok: true }, 200, origin);
   },
 };
+

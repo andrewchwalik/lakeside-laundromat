@@ -104,8 +104,55 @@ if (yearTarget) {
 
 if (jobsForm && jobsFormStatus) {
   let pendingApplication;
+  let sendingApplication = false;
+  let verificationToken = "";
+  let widgetId;
+  let verificationUnavailable = false;
+  const widget = jobsForm.querySelector("#jobs-turnstile");
+  const sitekey = widget?.dataset.sitekey?.trim();
+  const reportVerificationError = () => {
+    verificationToken = "";
+    jobsFormStatus.textContent = "Verification is unavailable. Refresh the page and try again.";
+    jobsFormStatus.className = "jobs-form-status is-error";
+  };
+
+  if (sitekey) {
+    window.onLakesideJobsTurnstileLoad = () => {
+      try {
+        widgetId = window.turnstile.render(widget, {
+          sitekey,
+          action: "jobs-application",
+          appearance: "interaction-only",
+          "response-field": false,
+          callback: (token) => {
+            verificationToken = token;
+            verificationUnavailable = false;
+          },
+          "expired-callback": () => { verificationToken = ""; },
+          "timeout-callback": () => { verificationToken = ""; },
+          "error-callback": () => {
+            verificationUnavailable = true;
+            if (!sendingApplication) reportVerificationError();
+          },
+        });
+      } catch {
+        verificationUnavailable = true;
+        reportVerificationError();
+      }
+    };
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onLakesideJobsTurnstileLoad&render=explicit";
+    script.async = true;
+    script.addEventListener("error", () => {
+      verificationUnavailable = true;
+      reportVerificationError();
+    });
+    document.head.append(script);
+  }
+
   jobsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (sendingApplication) return;
 
     const endpoint = jobsForm.dataset.endpoint;
     const submitButton = jobsForm.querySelector('button[type="submit"]');
@@ -116,6 +163,16 @@ if (jobsForm && jobsFormStatus) {
       return;
     }
 
+    if (!sitekey || verificationUnavailable) {
+      reportVerificationError();
+      return;
+    }
+    if (!verificationToken) {
+      jobsFormStatus.textContent = "Please wait for the security check, then press Send Application again.";
+      jobsFormStatus.className = "jobs-form-status";
+      return;
+    }
+
     const formData = new FormData(jobsForm);
     const payload = Object.fromEntries(formData.entries());
     const fingerprint = JSON.stringify(payload);
@@ -123,6 +180,9 @@ if (jobsForm && jobsFormStatus) {
       pendingApplication = { fingerprint, id: crypto.randomUUID() };
     }
     payload.submissionId = pendingApplication.id;
+    payload.turnstileToken = verificationToken;
+    verificationToken = "";
+    sendingApplication = true;
 
     submitButton?.setAttribute("disabled", "disabled");
     jobsFormStatus.textContent = "Sending application...";
@@ -149,7 +209,15 @@ if (jobsForm && jobsFormStatus) {
         error.message === "Failed to fetch" ? "There was a problem connecting. Please try again." : error.message;
       jobsFormStatus.className = "jobs-form-status is-error";
     } finally {
+      sendingApplication = false;
       submitButton?.removeAttribute("disabled");
+      if (widgetId != null) {
+        try {
+          window.turnstile.reset(widgetId);
+        } catch {
+          verificationUnavailable = true;
+        }
+      }
     }
   });
 }
@@ -364,3 +432,4 @@ if (waterWaveSvgs.length) {
     });
   }
 }
+
